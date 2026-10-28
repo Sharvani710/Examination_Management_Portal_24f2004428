@@ -1,0 +1,5 @@
+body { background: #f5f7fb; }
+.card, .table-responsive { border: 0; }
+.form-label { font-weight: 600; margin-bottom: .85rem; }
+.form-label input, .form-label select, .form-label textarea { margin-top: .3rem; font-weight: 400; }
+.stat-card { border-left: .3rem solid #0d6efd; }
