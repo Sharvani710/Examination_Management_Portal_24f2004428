@@ -83,7 +83,7 @@ verify the automated workflow tests.
 ## Submission and viva
 
 Zip a single project folder, with no unrelated files at the zip root. The official
-MAD-I instructions also require a report no longer than five pages, a 5â€“10 minute
+MAD-I instructions also require a report no longer than five pages, a 5 to 10 minute
 video, and an honest AI/LLM declaration. See `REPORT_OUTLINE.md`. Be able to
 explain password hashing, session authorization, SQLite transactions, the booking
 invariants, and the examiner ownership query during the viva.
