@@ -1,84 +1,30 @@
 # EMP Milestone Tracker
 
-This tracker records the implementation state. GitHub commits are intentionally
-not created by this project pass; the project owner will create the milestone
-commits after final review.
+Audit completed on 2026-11-17. The official milestone commits below are only
+created when the related implementation is verified and has non-empty changes
+to commit. Existing generic commits were preserved.
 
-## Milestone 0: GitHub Repository Setup
+| Milestone | Name | Status | Official commit message | Git commit hash | GitHub push status | Test status |
+|---|---|---|---|---|---|---|
+| 0 | GitHub Repository Setup | Completed | `Milestone-0 EMP-MAD-1` | Not created; repository setup predates this audit | Not pushed by this audit | Git status, branch, remote, and GitHub access verified |
+| Core 1 | Database Models and Schema Setup | Completed | `MAD1-Core-01-Database-Models-and-Schema-Setup` | Not created; implementation is already committed under earlier generic history | Not pushed by this audit | 12 tests passed; schema and migration inspected |
+| Core 2 | Authentication and Role-Based Access | Completed | `MAD1-Core-02-User-Authentication-and-Role-Based-Access` | Not created; implementation is already committed under earlier generic history | Not pushed by this audit | 12 tests passed; authentication and authorization inspected |
+| Core 3 | Admin Dashboard and Examination Management | Completed | `MAD1-Core-03-Admin-Dashboard-and-Examination-Management` | Not created; implementation is already committed under earlier generic history | Not pushed by this audit | 12 tests passed; admin routes and templates inspected |
+| Core 4 | Examiner Dashboard and Slot Management | Completed | `MAD1-Core-04-Examiner-Dashboard-and-Slot-Management` | Not created; implementation is already committed under earlier generic history | Not pushed by this audit | 12 tests passed; examiner routes and templates inspected |
+| Core 5 | Student Dashboard and Examination Booking | Completed | `MAD1-Core-05-Student-Dashboard-and-Examination-Booking` | Not created; implementation is already committed under earlier generic history | Not pushed by this audit | 12 tests passed; booking, capacity, duplicate, and cancellation tests passed |
+| Core 6 | Booking History and Evaluation Tracking | Completed | `MAD1-Core-06-Booking-History-and-Evaluation-Tracking` | Not created; implementation is already committed under earlier generic history | Not pushed by this audit | 12 tests passed; evaluation, publication, history, and reassignment tests passed |
+| Extra 1 | API Integration | Pending | `MAD1-Extra-01-REST-API-Integration` | Not created | Not pushed | No API routes or API implementation found |
+| Extra 2 | Charts and Visualization | Pending | `MAD1-Extra-02-Dashboard-Charts-and-Analytics` | Not created | Not pushed | No chart or analytics implementation found |
+| Extra 3 | Frontend and Backend Validation | Completed | `MAD1-Extra-03-Frontend-Backend-Form-Validation` | Not created; validation is already committed under earlier generic history | Not pushed by this audit | Server validation inspected; 12 tests passed |
+| Extra 4 | Responsive UI and Styling | Completed | `MAD1-Extra-04-Bootstrap-Responsive-UI-Enhancement` | `5fb8147078143c53d2c3e77bf339fa467c583965` | Not pushed; awaiting explicit push approval | 12 tests passed; responsive Bootstrap markup and CSS verified |
+| Extra 5 | Flask-Login Integration and Security | Pending | `MAD1-Extra-05-Flask-Login-and-Application-Security` | Not created | Not pushed | Security controls exist, but Flask-Login integration is absent |
+| Final | Final Submission | Pending | `Milestone-EMP Final-Submission` | Not created | Not pushed | Final report/video/package and final approval remain outstanding |
 
-- **Status:** Complete
-- **Implemented:** Existing repository and project history preserved.
-- **Files involved:** `.gitignore`, project source tree
-- **Testing status:** Repository history inspected.
-- **Missing requirements:** None identified for local development.
-- **Commit message:** `Milestone-0 EMP-MAD-1`
-- **Commit hash:** Managed by project owner.
+## Current repository state
 
-## Core Milestone 1: Database Models and Schema Setup
-
-- **Status:** Complete
-- **Implemented:** Users, courses, examinations, rubrics, examiner assignments,
-  slots, bookings, evaluations, foreign keys, constraints, and safe evaluation
-  table migration.
-- **Files involved:** `schema.sql`, `app.py`
-- **Testing status:** Schema initialization and migration verified; automated tests pass.
-- **Missing requirements:** None currently identified.
-- **Commit message:** `MAD1-Core-01-Database-Models-and-Schema`
-- **Commit hash:** Managed by project owner.
-
-## Core Milestone 2: Authentication and Role-Based Access
-
-- **Status:** Complete
-- **Implemented:** Student/examiner registration, admin setup, hashed passwords,
-  login/logout, role restrictions, and examiner approval.
-- **Files involved:** `app.py`, `templates/auth/`, `tests/test_portal.py`
-- **Testing status:** Automated authentication and access-control tests pass.
-- **Missing requirements:** None currently identified.
-- **Commit message:** `MAD1-Core-02-Authentication-and-Role-Based-Access`
-- **Commit hash:** Managed by project owner.
-
-## Core Milestone 3: Admin Dashboard and Examination Management
-
-- **Status:** Complete
-- **Implemented:** Dashboard statistics, course CRUD, examination CRUD/status
-  management, rubric CRUD, examiner approval/assignment, and result publication.
-- **Files involved:** `app.py`, `templates/admin/`, `tests/test_portal.py`
-- **Testing status:** Admin CRUD, publication, and access tests pass.
-- **Missing requirements:** None currently identified for the mandatory core scope.
-- **Commit message:** `MAD1-Core-03-Admin-Dashboard-and-Examination-Management`
-- **Commit hash:** Managed by project owner.
-
-## Core Milestone 4: Examiner Dashboard and Examination Slot Management
-
-- **Status:** Complete
-- **Implemented:** Assigned examination view, pending evaluation count, profile
-  editing, slot creation/update/deletion, ownership checks, and evaluation forms.
-- **Files involved:** `app.py`, `templates/examiner/`, `tests/test_portal.py`
-- **Testing status:** Examiner ownership, evaluation, profile, and slot tests pass.
-- **Missing requirements:** None currently identified for the mandatory core scope.
-- **Commit message:** `MAD1-Core-04-Examiner-Dashboard-and-Slot-Management`
-- **Commit hash:** Managed by project owner.
-
-## Core Milestone 5: Student Dashboard and Examination Slot Booking System
-
-- **Status:** Complete
-- **Implemented:** Examination search, available slots, transactional booking,
-  duplicate prevention, capacity enforcement, cancellation, and student-only records.
-- **Files involved:** `app.py`, `templates/student/`, `tests/test_portal.py`
-- **Testing status:** Booking-window, capacity, duplicate, cancellation, and access tests pass.
-- **Missing requirements:** None currently identified for the mandatory core scope.
-- **Commit message:** `MAD1-Core-05-Student-Dashboard-and-Booking-System`
-- **Commit hash:** Managed by project owner.
-
-## Core Milestone 6: Booking History and Evaluation Tracking
-
-- **Status:** Complete
-- **Implemented:** Booking history, admin rescheduling/reassignment controls,
-  rubric-linked marks and remarks, result publication, and published-result filtering.
-- **Files involved:** `app.py`, `schema.sql`, `templates/admin/`, `templates/examiner/`,
-  `templates/student/`, `tests/test_portal.py`
-- **Testing status:** 12 automated tests pass, including publication and profile/slot update tests.
-- **Missing requirements:** None currently identified for the mandatory core scope.
-- **Commit message:** `MAD1-Core-06-Booking-History-and-Evaluation-Tracking`
-- **Commit hash:** Managed by project owner.
-
+- Branch: `main`
+- Remote: `origin` points to the project GitHub repository
+- Last remote commit before this audit: `f627019`
+- Official milestone commits found before this audit: none
+- Official milestone commit created during this audit: Extra 4 only
+- GitHub push: intentionally not performed; explicit push approval is still required
