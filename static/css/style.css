@@ -1,5 +1,20 @@
-body { background: #f5f7fb; }
+:root {
+  --leaf-green: #78c878;
+  --leaf-green-dark: #4f9f58;
+  --leaf-green-soft: #f1f8ef;
+}
+
+body { background: var(--leaf-green-soft); }
+.navbar.bg-primary { background-color: var(--leaf-green-dark) !important; }
+.btn-primary {
+  background-color: var(--leaf-green);
+  border-color: var(--leaf-green);
+}
+.btn-primary:hover, .btn-primary:focus {
+  background-color: var(--leaf-green-dark);
+  border-color: var(--leaf-green-dark);
+}
 .card, .table-responsive { border: 0; }
 .form-label { font-weight: 600; margin-bottom: .85rem; }
 .form-label input, .form-label select, .form-label textarea { margin-top: .3rem; font-weight: 400; }
-.stat-card { border-left: .3rem solid #0d6efd; }
+.stat-card { border-left: .3rem solid var(--leaf-green); }
