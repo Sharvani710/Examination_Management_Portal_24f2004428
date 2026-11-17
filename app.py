@@ -27,6 +27,7 @@ def get_db():
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
         g.db.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
+        migrate_evaluations(g.db)
     return g.db
 
 
@@ -51,6 +52,34 @@ def execute(sql, params=()):
 def init_db():
     db = get_db()
     db.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
+    migrate_evaluations(db)
+
+
+def migrate_evaluations(db):
+    """Upgrade the original one-evaluation-per-booking table safely."""
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(evaluations)").fetchall()}
+    if "rubric_id" in columns:
+        return
+    db.execute("ALTER TABLE evaluations RENAME TO evaluations_legacy")
+    db.execute(
+        """CREATE TABLE evaluations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+            examiner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            rubric_id INTEGER REFERENCES rubrics(id) ON DELETE RESTRICT,
+            marks REAL NOT NULL CHECK (marks >= 0),
+            remarks TEXT NOT NULL DEFAULT '',
+            submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (booking_id, rubric_id)
+        )"""
+    )
+    db.execute(
+        """INSERT INTO evaluations
+           (id, booking_id, examiner_id, marks, remarks, submitted_at)
+           SELECT id, booking_id, examiner_id, marks, remarks, submitted_at
+           FROM evaluations_legacy"""
+    )
+    db.execute("DROP TABLE evaluations_legacy")
 
 
 def setup_admin(email, password, name="System Administrator"):
@@ -234,6 +263,7 @@ def delete_course(course_id):
 @role_required("admin")
 def admin_examinations():
     courses = query("SELECT * FROM courses WHERE active=1 ORDER BY code")
+    edit_exam = query("SELECT * FROM examinations WHERE id=?", (request.args.get("edit"),), one=True) if request.args.get("edit") else None
     if request.method == "POST":
         try:
             timeline = validate_dates(request.form)
@@ -252,7 +282,7 @@ def admin_examinations():
         except (ValueError, sqlite3.IntegrityError) as error:
             flash(str(error), "danger")
     exams = query("SELECT e.*, c.code AS course_code FROM examinations e JOIN courses c ON c.id=e.course_id ORDER BY e.slot_start")
-    return render_template("admin/examinations.html", examinations=exams, courses=courses)
+    return render_template("admin/examinations.html", examinations=exams, courses=courses, edit_exam=edit_exam)
 
 
 @app.post("/admin/examinations/<int:exam_id>/status")
@@ -263,6 +293,18 @@ def examination_status(exam_id):
         abort(400)
     execute("UPDATE examinations SET status=? WHERE id=?", (status, exam_id))
     flash("Examination timeline status updated.", "success")
+    return redirect(url_for("admin_examinations"))
+
+
+@app.post("/admin/examinations/<int:exam_id>/publication")
+@role_required("admin")
+def examination_publication(exam_id):
+    examination = query("SELECT id, status FROM examinations WHERE id=?", (exam_id,), one=True)
+    if not examination:
+        abort(404)
+    published = 1 if request.form.get("published") == "1" else 0
+    execute("UPDATE examinations SET results_published=? WHERE id=?", (published, exam_id))
+    flash("Result publication status updated.", "success")
     return redirect(url_for("admin_examinations"))
 
 
@@ -301,7 +343,14 @@ def admin_rubrics(exam_id):
         abort(404)
     if request.method == "POST":
         try:
-            execute("INSERT INTO rubrics(examination_id,criterion,max_marks,weightage,description) VALUES (?,?,?,?,?)", (exam_id, request.form["criterion"].strip(), int(request.form["max_marks"]), float(request.form.get("weightage", 0)), request.form.get("description", "").strip()))
+            rubric_id = request.form.get("id")
+            values = (request.form["criterion"].strip(), int(request.form["max_marks"]), float(request.form.get("weightage", 0)), request.form.get("description", "").strip())
+            if not values[0] or values[1] <= 0 or values[2] < 0:
+                raise ValueError
+            if rubric_id:
+                execute("UPDATE rubrics SET criterion=?,max_marks=?,weightage=?,description=? WHERE id=? AND examination_id=?", (*values, rubric_id, exam_id))
+            else:
+                execute("INSERT INTO rubrics(examination_id,criterion,max_marks,weightage,description) VALUES (?,?,?,?,?)", (exam_id, *values))
             flash("Rubric criterion added.", "success")
         except (KeyError, ValueError, sqlite3.IntegrityError):
             flash("Enter valid rubric values.", "danger")
@@ -347,9 +396,11 @@ def admin_slots():
 def admin_bookings():
     term = request.args.get("q", "").strip()
     like = f"%{term}%"
-    bookings = query("SELECT b.*, st.name AS student, e.name AS exam_name, s.slot_date,s.start_time,s.end_time,u.name AS examiner FROM bookings b JOIN users st ON st.id=b.student_id JOIN slots s ON s.id=b.slot_id JOIN examinations e ON e.id=s.examination_id JOIN users u ON u.id=s.examiner_id WHERE st.name LIKE ? OR st.email LIKE ? OR e.name LIKE ? ORDER BY s.slot_date,s.start_time", (like, like, like))
+    bookings = query("SELECT b.*, st.name AS student, e.name AS exam_name, s.slot_date,s.start_time,s.end_time,u.name AS examiner FROM bookings b JOIN users st ON st.id=b.student_id JOIN slots s ON s.id=b.slot_id JOIN examinations e ON e.id=s.examination_id JOIN users u ON u.id=s.examiner_id WHERE st.name LIKE ? OR st.email LIKE ? OR e.name LIKE ? OR CAST(b.id AS TEXT) LIKE ? ORDER BY s.slot_date,s.start_time", (like, like, like, like))
     exams = query("SELECT * FROM examinations ORDER BY name")
-    return render_template("admin/bookings.html", bookings=bookings, examinations=exams, term=term)
+    slots = query("SELECT s.*, e.name AS exam_name FROM slots s JOIN examinations e ON e.id=s.examination_id WHERE s.status IN ('available','full') ORDER BY s.slot_date,s.start_time")
+    examiners = query("SELECT id,name FROM users WHERE role='examiner' AND approved=1 AND active=1 ORDER BY name")
+    return render_template("admin/bookings.html", bookings=bookings, examinations=exams, slots=slots, examiners=examiners, term=term)
 
 
 @app.post("/admin/bookings/<int:booking_id>/reschedule")
@@ -360,7 +411,12 @@ def reschedule_booking(booking_id):
     target = query("SELECT * FROM slots WHERE id=?", (slot_id,), one=True)
     if not booking or not target:
         abort(404)
-    if query("SELECT COUNT(*) AS count FROM bookings WHERE slot_id=? AND status='booked'", (slot_id,), one=True)["count"] >= target["capacity"]:
+    original_exam = query("SELECT examination_id FROM slots WHERE id=?", (booking["slot_id"],), one=True)
+    if target["examination_id"] != original_exam["examination_id"]:
+        flash("A booking can only be moved within the same examination.", "danger")
+    elif target["status"] not in ("available", "full"):
+        flash("The target slot is not available.", "danger")
+    elif query("SELECT COUNT(*) AS count FROM bookings WHERE slot_id=? AND status='booked'", (slot_id,), one=True)["count"] >= target["capacity"]:
         flash("The target slot is full.", "danger")
     elif query("SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.student_id=? AND s.examination_id=? AND b.status='booked' AND b.id!=?", (booking["student_id"], target["examination_id"], booking_id), one=True):
         flash("The student already has another booking for this examination.", "danger")
@@ -376,8 +432,20 @@ def reschedule_booking(booking_id):
 @role_required("admin")
 def reassign_booking(booking_id):
     examiner_id = request.form.get("examiner_id")
-    execute("UPDATE slots SET examiner_id=? WHERE id=(SELECT slot_id FROM bookings WHERE id=?)", (examiner_id, booking_id))
-    flash("Examiner assignment changed.", "success")
+    booking = query("SELECT b.id, s.examination_id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=?", (booking_id,), one=True)
+    examiner = query(
+        """SELECT u.id FROM users u
+           JOIN examiner_examinations x ON x.examiner_id=u.id
+           WHERE u.id=? AND x.examination_id=? AND u.role='examiner'
+             AND u.approved=1 AND u.active=1""",
+        (examiner_id, booking["examination_id"] if booking else None),
+        one=True,
+    )
+    if not booking or not examiner:
+        flash("The examiner is not approved or is not assigned to this examination.", "danger")
+    else:
+        execute("UPDATE slots SET examiner_id=? WHERE id=(SELECT slot_id FROM bookings WHERE id=?)", (examiner_id, booking_id))
+        flash("Examiner assignment changed.", "success")
     return redirect(url_for("admin_bookings"))
 
 
@@ -387,7 +455,8 @@ def examiner_dashboard():
     examiner_id = session["user_id"]
     assigned = query("SELECT e.*, c.code FROM examinations e JOIN courses c ON c.id=e.course_id JOIN examiner_examinations x ON x.examination_id=e.id WHERE x.examiner_id=?", (examiner_id,))
     slots = query("SELECT s.*, e.name AS exam_name, (SELECT COUNT(*) FROM bookings b WHERE b.slot_id=s.id AND b.status='booked') booked FROM slots s JOIN examinations e ON e.id=s.examination_id WHERE s.examiner_id=? ORDER BY s.slot_date", (examiner_id,))
-    return render_template("examiner/dashboard.html", assigned=assigned, slots=slots)
+    pending = query("SELECT COUNT(*) AS count FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE s.examiner_id=? AND b.status='booked'", (examiner_id,), one=True)["count"]
+    return render_template("examiner/dashboard.html", assigned=assigned, slots=slots, pending=pending)
 
 
 @app.route("/examiner/slots", methods=("GET", "POST"))
@@ -396,17 +465,48 @@ def examiner_slots():
     examiner_id = session["user_id"]
     assigned = query("SELECT e.* FROM examinations e JOIN examiner_examinations x ON x.examination_id=e.id WHERE x.examiner_id=?", (examiner_id,))
     if request.method == "POST":
-        exam = query("SELECT * FROM examinations WHERE id=? AND slot_start<=? AND slot_end>=?", (request.form.get("examination_id"), request.form.get("slot_date"), request.form.get("slot_date")), one=True)
+        exam = query(
+            """SELECT e.* FROM examinations e
+               JOIN examiner_examinations x ON x.examination_id=e.id
+               WHERE e.id=? AND x.examiner_id=? AND e.slot_start<=? AND e.slot_end>=?""",
+            (request.form.get("examination_id"), examiner_id, request.form.get("slot_date"), request.form.get("slot_date")),
+            one=True,
+        )
         if not exam or exam["status"] != "slot_creation":
             flash("Slots can only be created for assigned examinations during slot creation.", "danger")
         else:
             try:
-                execute("INSERT INTO slots(examination_id,examiner_id,slot_date,start_time,end_time,capacity) VALUES (?,?,?,?,?,?)", (exam["id"], examiner_id, request.form["slot_date"], request.form["start_time"], request.form["end_time"], int(request.form["capacity"])))
-                flash("Slot created.", "success")
+                values = (request.form["slot_date"], request.form["start_time"], request.form["end_time"], int(request.form["capacity"]))
+                slot_id = request.form.get("id")
+                if values[1] >= values[2] or values[3] <= 0:
+                    raise ValueError
+                if slot_id:
+                    existing = query("SELECT * FROM slots WHERE id=? AND examiner_id=?", (slot_id, examiner_id), one=True)
+                    if not existing or existing["status"] != "available" or query("SELECT 1 FROM bookings WHERE slot_id=? AND status='booked'", (slot_id,), one=True):
+                        raise ValueError
+                    execute("UPDATE slots SET slot_date=?,start_time=?,end_time=?,capacity=? WHERE id=?", (*values, slot_id))
+                    update_slot_status(slot_id)
+                    flash("Slot updated.", "success")
+                else:
+                    execute("INSERT INTO slots(examination_id,examiner_id,slot_date,start_time,end_time,capacity) VALUES (?,?,?,?,?,?)", (exam["id"], examiner_id, *values))
+                    flash("Slot created.", "success")
             except (ValueError, sqlite3.IntegrityError):
-                flash("Enter a valid unique slot.", "danger")
+                flash("Enter a valid unique slot with no existing bookings.", "danger")
     slots = query("SELECT s.*, e.name AS exam_name FROM slots s JOIN examinations e ON e.id=s.examination_id WHERE s.examiner_id=? ORDER BY s.slot_date,s.start_time", (examiner_id,))
     return render_template("examiner/slots.html", assigned=assigned, slots=slots)
+
+
+@app.route("/examiner/profile", methods=("GET", "POST"))
+@role_required("examiner")
+def examiner_profile():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        if not name:
+            flash("Name is required.", "danger")
+        else:
+            execute("UPDATE users SET name=?,phone=?,department=? WHERE id=?", (name, request.form.get("phone", "").strip(), request.form.get("department", "").strip(), session["user_id"]))
+            flash("Profile updated.", "success")
+    return render_template("examiner/profile.html", user=query("SELECT * FROM users WHERE id=?", (session["user_id"],), one=True))
 
 
 @app.post("/examiner/slots/<int:slot_id>/delete")
@@ -426,25 +526,65 @@ def examiner_delete_slot(slot_id):
 @app.route("/examiner/evaluations")
 @role_required("examiner")
 def examiner_evaluations():
-    rows = query("SELECT b.id, st.name AS student, e.name AS exam_name, s.slot_date, ev.id AS evaluation_id, ev.marks, ev.remarks FROM bookings b JOIN users st ON st.id=b.student_id JOIN slots s ON s.id=b.slot_id JOIN examinations e ON e.id=s.examination_id LEFT JOIN evaluations ev ON ev.booking_id=b.id WHERE s.examiner_id=? AND b.status='booked' ORDER BY s.slot_date", (session["user_id"],))
+    bookings = query(
+        """SELECT b.id, st.name AS student, e.id AS examination_id, e.name AS exam_name,
+                  e.max_marks, s.slot_date
+           FROM bookings b
+           JOIN users st ON st.id=b.student_id
+           JOIN slots s ON s.id=b.slot_id
+           JOIN examinations e ON e.id=s.examination_id
+           WHERE s.examiner_id=? AND b.status='booked'
+           ORDER BY s.slot_date""",
+        (session["user_id"],),
+    )
+    rows = []
+    for booking in bookings:
+        rubrics = query(
+            """SELECT r.*, ev.marks
+               FROM rubrics r
+               LEFT JOIN evaluations ev ON ev.rubric_id=r.id AND ev.booking_id=?
+               WHERE r.examination_id=? ORDER BY r.id""",
+            (booking["id"], booking["examination_id"]),
+        )
+        previous = query("SELECT remarks FROM evaluations WHERE booking_id=? ORDER BY submitted_at DESC LIMIT 1", (booking["id"],), one=True)
+        rows.append({"booking": booking, "rubrics": rubrics, "remarks": previous["remarks"] if previous else ""})
     return render_template("examiner/evaluations.html", rows=rows)
 
 
 @app.post("/examiner/evaluations/<int:booking_id>")
 @role_required("examiner")
 def save_evaluation(booking_id):
-    booking = query("SELECT b.id, e.max_marks FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN examinations e ON e.id=s.examination_id WHERE b.id=? AND s.examiner_id=? AND b.status='booked'", (booking_id, session["user_id"]), one=True)
+    booking = query(
+        """SELECT b.id, e.id AS examination_id, e.max_marks
+           FROM bookings b JOIN slots s ON s.id=b.slot_id
+           JOIN examinations e ON e.id=s.examination_id
+           WHERE b.id=? AND s.examiner_id=? AND b.status='booked'""",
+        (booking_id, session["user_id"]),
+        one=True,
+    )
     if not booking:
         abort(404)
     try:
-        marks = float(request.form["marks"])
-        if marks < 0 or marks > booking["max_marks"]:
-            raise ValueError
-        execute("INSERT INTO evaluations(booking_id,examiner_id,marks,remarks) VALUES (?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET marks=excluded.marks,remarks=excluded.remarks,submitted_at=CURRENT_TIMESTAMP", (booking_id, session["user_id"], marks, request.form.get("remarks", "").strip()))
+        rubrics = query("SELECT id, max_marks FROM rubrics WHERE examination_id=? ORDER BY id", (booking["examination_id"],))
+        if not rubrics:
+            raise ValueError("Add at least one rubric before evaluating students.")
+        values = []
+        total = 0
+        for rubric in rubrics:
+            marks = float(request.form.get(f"marks_{rubric['id']}", ""))
+            if marks < 0 or marks > rubric["max_marks"]:
+                raise ValueError("Marks must not exceed the rubric maximum.")
+            values.append((booking_id, session["user_id"], rubric["id"], marks, request.form.get("remarks", "").strip()))
+            total += marks
+        if total > booking["max_marks"]:
+            raise ValueError("The total marks must not exceed the examination maximum.")
+        execute("DELETE FROM evaluations WHERE booking_id=?", (booking_id,))
+        for values_row in values:
+            execute("INSERT INTO evaluations(booking_id,examiner_id,rubric_id,marks,remarks) VALUES (?,?,?,?,?)", values_row)
         execute("UPDATE bookings SET status='completed' WHERE id=?", (booking_id,))
         flash("Evaluation submitted.", "success")
-    except (ValueError, sqlite3.IntegrityError):
-        flash("Marks must be between zero and the examination maximum.", "danger")
+    except (ValueError, sqlite3.IntegrityError) as error:
+        flash(str(error) or "Enter valid marks.", "danger")
     return redirect(url_for("examiner_evaluations"))
 
 
@@ -453,7 +593,21 @@ def save_evaluation(booking_id):
 def student_dashboard():
     student_id = session["user_id"]
     available = query("SELECT e.*, c.code FROM examinations e JOIN courses c ON c.id=e.course_id WHERE e.status='booking_open' AND e.booking_start<=? AND e.booking_end>=? ORDER BY e.booking_end", (datetime.now().strftime("%Y-%m-%dT%H:%M"), datetime.now().strftime("%Y-%m-%dT%H:%M")))
-    bookings = query("SELECT b.*, e.name AS exam_name,s.slot_date,s.start_time,s.end_time,u.name AS examiner,ev.marks,ev.remarks FROM bookings b JOIN slots s ON s.id=b.slot_id JOIN examinations e ON e.id=s.examination_id JOIN users u ON u.id=s.examiner_id LEFT JOIN evaluations ev ON ev.booking_id=b.id WHERE b.student_id=? ORDER BY s.slot_date DESC", (student_id,))
+    bookings = query(
+        """SELECT b.*, e.name AS exam_name, e.results_published, s.slot_date,
+                  s.start_time, s.end_time, u.name AS examiner,
+                  CASE WHEN e.results_published=1 THEN SUM(ev.marks) END AS marks,
+                  CASE WHEN e.results_published=1 THEN MAX(ev.remarks) END AS remarks
+           FROM bookings b
+           JOIN slots s ON s.id=b.slot_id
+           JOIN examinations e ON e.id=s.examination_id
+           JOIN users u ON u.id=s.examiner_id
+           LEFT JOIN evaluations ev ON ev.booking_id=b.id
+           WHERE b.student_id=?
+           GROUP BY b.id
+           ORDER BY s.slot_date DESC""",
+        (student_id,),
+    )
     return render_template("student/dashboard.html", available=available, bookings=bookings)
 
 
@@ -469,7 +623,7 @@ def student_examinations():
 @app.route("/student/examinations/<int:exam_id>")
 @role_required("student")
 def student_exam(exam_id):
-    exam = query("SELECT e.*,c.code,c.name AS course_name FROM examinations e JOIN courses c ON c.id=e.course_id WHERE e.id=?", (exam_id,), one=True)
+    exam = query("SELECT e.*,c.code,c.name AS course_name FROM examinations e JOIN courses c ON c.id=e.course_id WHERE e.id=? AND e.status='booking_open'", (exam_id,), one=True)
     if not exam:
         abort(404)
     slots = query("SELECT s.*,u.name AS examiner,(SELECT COUNT(*) FROM bookings b WHERE b.slot_id=s.id AND b.status='booked') AS booked FROM slots s JOIN users u ON u.id=s.examiner_id WHERE s.examination_id=? AND s.status='available'", (exam_id,))
@@ -484,10 +638,12 @@ def book_slot(slot_id):
         db.execute("BEGIN IMMEDIATE")
         slot = query("SELECT s.*,s.status AS slot_status,e.status AS exam_status,e.booking_start,e.booking_end FROM slots s JOIN examinations e ON e.id=s.examination_id WHERE s.id=?", (slot_id,), one=True)
         current = datetime.now().strftime("%Y-%m-%dT%H:%M")
-        if not slot or slot["slot_status"] != "available" or slot["exam_status"] != "booking_open" or not (slot["booking_start"] <= current <= slot["booking_end"]):
+        if not slot or slot["exam_status"] != "booking_open" or not (slot["booking_start"] <= current <= slot["booking_end"]):
             raise ValueError("Booking is not open for this slot.")
         if query("SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.student_id=? AND s.examination_id=? AND b.status='booked'", (session["user_id"], slot["examination_id"]), one=True):
             raise ValueError("You already have a booking for this examination.")
+        if slot["slot_status"] != "available":
+            raise ValueError("This slot is full.")
         if query("SELECT COUNT(*) AS count FROM bookings WHERE slot_id=? AND status='booked'", (slot_id,), one=True)["count"] >= slot["capacity"]:
             raise ValueError("This slot is full.")
         execute("INSERT INTO bookings(student_id,slot_id) VALUES (?,?)", (session["user_id"], slot_id))

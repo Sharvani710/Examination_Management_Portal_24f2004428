@@ -14,7 +14,7 @@ HTML forms, Bootstrap 5 and custom CSS. No JavaScript is used for core workflows
 ## Run locally
 
 ```powershell
-cd C:\Users\PSharvani\Downloads\Examination_Management_Portal_24f2004428
+cd E:\Examination_Management_Portal_24f2004428\Examination_Management_Portal_24f2004428
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -55,6 +55,7 @@ cancellation, examiner ownership, and evaluation submission.
 - `static\css\style.css` â€” small custom visual layer on Bootstrap 5.
 - `tests\test_portal.py` â€” automated functional tests.
 - `REQUIREMENTS.md` â€” official requirement-to-file/test checklist.
+- `MILESTONE_TRACKER.md` â€” implementation status for the six core milestones.
 - `REPORT_OUTLINE.md` â€” five-page report outline including the AI/LLM declaration.
 
 ## Safe demo setup
@@ -62,6 +63,14 @@ cancellation, examiner ownership, and evaluation submission.
 There are no hardcoded demo passwords. Create the first Admin interactively with
 `setup-admin`, register a student and examiner through the UI, approve the examiner,
 and use non-personal local values for any demonstration records.
+
+## Implemented mandatory workflows
+
+The current implementation includes examiner profile editing and slot updates,
+admin examination/course/rubric editing, admin booking rescheduling and examiner
+reassignment, rubric-based evaluation, result publication controls, and
+student-only visibility of published results. Run `python -m pytest -q` to
+verify the automated workflow tests.
 
 ## Known limitations
 

@@ -1,1 +1,53 @@
-{% extends "base.html" %}{% block title %}Examinations{% endblock %}{% block content %}<h1>Examinations</h1><form class="card card-body shadow-sm mb-4" method="post"><div class="row"><label class="col-md-4 form-label">Course<select class="form-select" name="course_id" required>{% for c in courses %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}</select></label><label class="col-md-4 form-label">Name<input class="form-control" name="name" required></label><label class="col-md-4 form-label">Type<input class="form-control" name="exam_type" value="Viva" required></label><label class="col-md-3 form-label">Duration (minutes)<input class="form-control" type="number" name="duration_minutes" value="30" min="1" required></label><label class="col-md-3 form-label">Maximum marks<input class="form-control" type="number" name="max_marks" value="100" min="1" required></label>{% for field in ['slot_start','slot_end','booking_start','booking_end'] %}<label class="col-md-3 form-label">{{ field|replace('_',' ')|title }}<input class="form-control" type="datetime-local" name="{{ field }}" required></label>{% endfor %}</div><button class="btn btn-primary">Create examination</button></form><div class="table-responsive bg-white shadow-sm"><table class="table"><thead><tr><th>Exam</th><th>Timeline</th><th>Status</th><th>Actions</th></tr></thead><tbody>{% for e in examinations %}<tr><td>{{ e.course_code }} · {{ e.name }}</td><td>Slots {{ e.slot_start }}–{{ e.slot_end }}<br>Booking {{ e.booking_start }}–{{ e.booking_end }}</td><td><form method="post" action="{{ url_for('examination_status', exam_id=e.id) }}"><select name="status" class="form-select form-select-sm" onchange="this.form.submit()">{% for s in ['draft','slot_creation','booking_open','closed','completed'] %}<option {% if e.status==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select><button class="btn btn-sm btn-outline-primary mt-1">Save status</button></form></td><td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin_rubrics', exam_id=e.id) }}">Rubrics</a> <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('assign_examiner', exam_id=e.id) }}">Examiners</a><form class="d-inline" method="post" action="{{ url_for('delete_examination', exam_id=e.id) }}"><button class="btn btn-sm btn-outline-danger">Remove</button></form></td></tr>{% else %}<tr><td colspan="4">No examinations yet.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Examinations{% endblock %}
+{% block content %}
+<h1>Examinations</h1>
+<form class="card card-body shadow-sm mb-4" method="post">
+  <input type="hidden" name="id" value="{{ edit_exam.id if edit_exam else '' }}">
+  <div class="row">
+    <label class="col-md-4 form-label">Course
+      <select class="form-select" name="course_id" required>
+        {% for c in courses %}<option value="{{ c.id }}" {% if edit_exam and edit_exam.course_id == c.id %}selected{% endif %}>{{ c.code }} — {{ c.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="col-md-4 form-label">Name<input class="form-control" name="name" value="{{ edit_exam.name if edit_exam else '' }}" required></label>
+    <label class="col-md-4 form-label">Type<input class="form-control" name="exam_type" value="{{ edit_exam.exam_type if edit_exam else 'Viva' }}" required></label>
+    <label class="col-md-3 form-label">Duration (minutes)<input class="form-control" type="number" name="duration_minutes" value="{{ edit_exam.duration_minutes if edit_exam else 30 }}" min="1" required></label>
+    <label class="col-md-3 form-label">Maximum marks<input class="form-control" type="number" name="max_marks" value="{{ edit_exam.max_marks if edit_exam else 100 }}" min="1" required></label>
+    {% for field in ['slot_start','slot_end','booking_start','booking_end'] %}
+      <label class="col-md-3 form-label">{{ field|replace('_',' ')|title }}<input class="form-control" type="datetime-local" name="{{ field }}" value="{{ edit_exam[field] if edit_exam else '' }}" required></label>
+    {% endfor %}
+  </div>
+  <button class="btn btn-primary">{{ 'Save examination' if edit_exam else 'Create examination' }}</button>
+  {% if edit_exam %}<a class="btn btn-link" href="{{ url_for('admin_examinations') }}">Cancel editing</a>{% endif %}
+</form>
+<div class="table-responsive bg-white shadow-sm">
+  <table class="table">
+    <thead><tr><th>Exam</th><th>Timeline</th><th>Status/results</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for e in examinations %}
+      <tr>
+        <td>{{ e.course_code }} · {{ e.name }}</td>
+        <td>Slots {{ e.slot_start }}–{{ e.slot_end }}<br>Booking {{ e.booking_start }}–{{ e.booking_end }}</td>
+        <td>
+          <form method="post" action="{{ url_for('examination_status', exam_id=e.id) }}">
+            <select name="status" class="form-select form-select-sm">{% for s in ['draft','slot_creation','booking_open','closed','completed'] %}<option {% if e.status==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+            <button class="btn btn-sm btn-outline-primary mt-1">Save status</button>
+          </form>
+          <form method="post" action="{{ url_for('examination_publication', exam_id=e.id) }}" class="mt-2">
+            <input type="hidden" name="published" value="{{ 0 if e.results_published else 1 }}">
+            <button class="btn btn-sm btn-outline-success">{{ 'Unpublish results' if e.results_published else 'Publish results' }}</button>
+          </form>
+        </td>
+        <td>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin_examinations', edit=e.id) }}">Edit</a>
+          <a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin_rubrics', exam_id=e.id) }}">Rubrics</a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('assign_examiner', exam_id=e.id) }}">Examiners</a>
+          <form class="d-inline" method="post" action="{{ url_for('delete_examination', exam_id=e.id) }}"><button class="btn btn-sm btn-outline-danger">Remove</button></form>
+        </td>
+      </tr>
+      {% else %}<tr><td colspan="4">No examinations yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
