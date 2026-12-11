@@ -7,3 +7,5 @@ instance/*.db
 *.sqlite3
 *.db
 .env
+
+.venv/
